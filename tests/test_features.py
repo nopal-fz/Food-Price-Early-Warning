@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from fpew.features.build import FEATURES, HORIZON, build, days_to_next
+from fpew.features.build import ALL_FEATURES as FEATURES, HORIZON, build, days_to_next
 
 
 def panel(seed=0, n=120):
@@ -35,9 +35,11 @@ def test_features_do_not_use_the_future():
 def test_label_is_the_ten_day_ahead_rise():
     df = panel()
     df = df[(df.province_id == 16) & (df.commodity == "Cabai Rawit Merah")].reset_index(drop=True)
-    df.loc[30 + HORIZON, "price"] = df.loc[30, "price"] * 1.2
+    df.loc[30 + HORIZON, "price"] = df.loc[30, "price"] * 1.5  # above the 45% chili threshold
+    df.loc[40 + HORIZON, "price"] = df.loc[40, "price"] * 1.2  # a 20% chili rise is routine, not a spike
     out = build(df)
     assert out.loc[30, "label"] == 1.0
+    assert out.loc[40, "label"] == 0.0
     assert out["label"].tail(HORIZON).isna().all()
 
 

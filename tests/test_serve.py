@@ -53,8 +53,8 @@ def test_api_serves_latest_predictions(trained, monkeypatch):
     assert client.get("/risk/99").status_code == 404
 
 
-def test_pick_threshold_reaches_target_precision():
+def test_pick_threshold_matches_the_alert_budget():
     y = np.array([0, 0, 1, 0, 1, 1])
     s = np.array([0.1, 0.2, 0.3, 0.4, 0.8, 0.9])
-    thr, prec, rec = pick_threshold(y, s, target=0.6)
-    assert prec >= 0.6 and thr <= 0.8
+    thr, prec, rec = pick_threshold(y, s, n_days=3, per_day=1)  # budget: 3 alerts
+    assert thr == 0.4 and prec == 2 / 3 and rec == 2 / 3

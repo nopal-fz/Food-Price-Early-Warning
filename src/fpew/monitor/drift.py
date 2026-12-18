@@ -17,7 +17,8 @@ import pandas as pd
 MODEL_DIR = Path("models")
 FEATS = Path("data/features/features.parquet")
 REPORT = Path("reports/drift.json")
-CATEGORICAL = {"commodity", "province_id", "month"}
+# calendar features move by construction (days to Christmas is small every December), so they are not drift
+SKIP = {"commodity", "province_id", "month", "days_to_idulfitri", "days_to_iduladha", "days_to_natal"}
 
 
 def psi(ref: pd.Series, cur: pd.Series, bins: int = 10, eps: float = 1e-4) -> float:
@@ -36,7 +37,7 @@ def psi(ref: pd.Series, cur: pd.Series, bins: int = 10, eps: float = 1e-4) -> fl
 def report(feats: pd.DataFrame, reference: pd.DataFrame, meta: dict, days: int = 20) -> dict:
     recent_dates = sorted(feats["date"].unique())[-days:]
     cur = feats[feats["date"].isin(recent_dates)]
-    scores = {c: psi(reference[c], cur[c]) for c in reference.columns if c not in CATEGORICAL}
+    scores = {c: psi(reference[c], cur[c]) for c in reference.columns if c not in SKIP}
     drifted = sorted(c for c, v in scores.items() if v > 0.25)
     age = (pd.Timestamp(cur["date"].max()) - pd.Timestamp(meta["trained_through"])).days
     reasons = []

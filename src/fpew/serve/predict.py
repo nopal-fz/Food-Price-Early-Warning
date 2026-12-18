@@ -8,6 +8,8 @@ from pathlib import Path
 import lightgbm as lgb
 import pandas as pd
 
+from fpew.features.build import DEFAULT_THRESHOLD, THRESHOLDS
+
 MODEL_DIR = Path("models")
 FEATS = Path("data/features/features.parquet")
 OUT = Path("data/predictions/latest.parquet")
@@ -27,7 +29,9 @@ def score(feats: pd.DataFrame, booster: lgb.Booster, meta: dict, date: pd.Timest
     )
     day["risk"] = booster.predict(X)
     day["alert"] = day["risk"] >= meta["threshold"]
-    cols = ["date", "province_id", "island", "commodity", "obs", "ret_5", "ret_20", "gap_national", "risk", "alert"]
+    day["spike_threshold"] = day["commodity"].astype(str).map(THRESHOLDS).fillna(DEFAULT_THRESHOLD)
+    cols = ["date", "province_id", "island", "commodity", "obs", "ret_5", "ret_20", "gap_national", "spike_threshold",
+            "risk", "alert"]
     return day[cols].sort_values("risk", ascending=False).reset_index(drop=True)
 
 

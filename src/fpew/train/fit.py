@@ -1,7 +1,8 @@
 """Train the production model on all labelled history and pick the alert threshold.
 
-The threshold is not 0.5. It is chosen on the latest rolling-origin fold so that alerts are right at least
-TARGET_PRECISION of the time, because an analyst stops reading alerts that are mostly wrong.
+The threshold is not 0.5. It is set on the latest rolling-origin fold so that the system raises about
+ALERTS_PER_DAY alerts on an average day across all provinces and commodities: a reading budget for an analyst,
+not a probability cut-off. Precision and recall at that threshold are stored next to the model.
 Runs are logged to MLflow (sqlite:///mlflow.db by default, MLFLOW_TRACKING_URI to change).
 
     uv run python -m fpew.train.fit
@@ -18,14 +19,14 @@ import lightgbm as lgb
 import mlflow
 import numpy as np
 import pandas as pd
-from sklearn.metrics import average_precision_score, precision_recall_curve
+from sklearn.metrics import average_precision_score
 
 from fpew.features.build import FEATURES
 from fpew.train.evaluate import LGB_PARAMS, folds, lightgbm
 
 FEATS = Path("data/features/features.parquet")
 MODEL_DIR = Path("models")
-TARGET_PRECISION = 0.5
+ALERTS_PER_DAY = 10
 ROUNDS = 400
 
 
@@ -33,19 +34,20 @@ def X(d: pd.DataFrame) -> pd.DataFrame:
     return d[FEATURES].assign(province_id=d["province_id"].astype("category"))
 
 
-def pick_threshold(y: np.ndarray, score: np.ndarray, target: float = TARGET_PRECISION) -> tuple[float, float, float]:
-    """Lowest threshold whose precision reaches the target; returns (threshold, precision, recall)."""
-    prec, rec, thr = precision_recall_curve(y, score)
-    ok = np.where(prec[:-1] >= target)[0]
-    i = ok[0] if len(ok) else int(np.argmax(prec[:-1]))
-    return float(thr[i]), float(prec[i]), float(rec[i])
+def pick_threshold(y: np.ndarray, score: np.ndarray, n_days: int, per_day: float = ALERTS_PER_DAY) -> tuple[float, float, float]:
+    """Threshold that yields about per_day * n_days alerts; returns (threshold, precision, recall)."""
+    k = int(min(len(score), max(1, per_day * n_days)))
+    threshold = float(np.sort(score)[::-1][k - 1])
+    flagged = score >= threshold
+    hits = float(y[flagged].sum())
+    return threshold, hits / max(flagged.sum(), 1), hits / max(y.sum(), 1)
 
 
 def fit(df: pd.DataFrame, model_dir: Path = MODEL_DIR) -> dict:
     last = folds(df)[-1]
     s = lightgbm(last.train, last.test, rounds=ROUNDS)
     y = last.test["label"].to_numpy()
-    threshold, prec, rec = pick_threshold(y, s)
+    threshold, prec, rec = pick_threshold(y, s, n_days=last.test["date"].nunique())
 
     data = df[df["label"].notna()]
     booster = lgb.train(LGB_PARAMS, lgb.Dataset(X(data), data["label"]), num_boost_round=ROUNDS)
@@ -68,7 +70,7 @@ def fit(df: pd.DataFrame, model_dir: Path = MODEL_DIR) -> dict:
     mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
     mlflow.set_experiment("fpew")
     with mlflow.start_run(run_name=f"fit-{meta['trained_through']}"):
-        mlflow.log_params({**LGB_PARAMS, "rounds": ROUNDS, "target_precision": TARGET_PRECISION})
+        mlflow.log_params({**LGB_PARAMS, "rounds": ROUNDS, "alerts_per_day": ALERTS_PER_DAY})
         mlflow.log_metrics({k: v for k, v in meta["validation"].items() if k != "year"} | {"threshold": threshold})
         mlflow.log_artifacts(str(model_dir), artifact_path="model")
     return meta

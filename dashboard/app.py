@@ -39,8 +39,9 @@ day = pred["date"].max()
 
 st.title("Early warning lonjakan harga pangan")
 st.caption(
-    f"Data PIHPS Bank Indonesia sampai {day:%d %b %Y}. Peringatan = peluang harga naik ≥10% dalam 10 hari kerja "
-    f"di atas ambang {meta['threshold']:.2f} (presisi validasi {meta['validation']['precision_at_threshold']:.0%}, "
+    f"Data PIHPS Bank Indonesia sampai {day:%d %b %Y}. Lonjakan = kenaikan dalam 10 hari kerja yang tergolong tidak "
+    f"biasa untuk komoditas itu (cabai rawit 45%, beras 5%; lihat kolom ambang). Peringatan muncul kalau peluangnya "
+    f"di atas {meta['threshold']:.2f} (presisi validasi {meta['validation']['precision_at_threshold']:.0%}, "
     f"recall {meta['validation']['recall_at_threshold']:.0%} di tahun {meta['validation']['year']})."
 )
 
@@ -61,14 +62,14 @@ heat = heat.loc[heat.max(axis=1).sort_values(ascending=False).index]
 fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns.astype(str), y=heat.index, colorscale="Reds", zmin=0, zmax=1,
                            hovertemplate="%{y}<br>%{x}<br>risiko %{z:.2f}<extra></extra>"))
 fig.update_layout(height=max(400, 22 * len(heat)), margin=dict(l=0, r=0, t=10, b=0))
-st.plotly_chart(fig, use_container_width=True)
+st.plotly_chart(fig, width='stretch')
 
 st.subheader("Daftar peringatan")
-alerts = view[view["alert"]][["provinsi", "commodity", "obs", "ret_5", "ret_20", "gap_national", "risk"]]
+alerts = view[view["alert"]][["provinsi", "commodity", "obs", "spike_threshold", "ret_5", "ret_20", "gap_national", "risk"]]
 st.dataframe(
-    alerts.rename(columns={"commodity": "komoditas", "obs": "harga (Rp)", "ret_5": "naik 5 hari", "ret_20": "naik 20 hari",
+    alerts.rename(columns={"commodity": "komoditas", "obs": "harga (Rp)", "spike_threshold": "ambang lonjakan", "ret_5": "naik 5 hari", "ret_20": "naik 20 hari",
                            "gap_national": "selisih vs nasional", "risk": "risiko"}),
-    hide_index=True, use_container_width=True,
+    hide_index=True, width='stretch',
 )
 
 st.subheader("Riwayat harga")
@@ -83,4 +84,4 @@ fig2.add_scatter(x=s["date"], y=s["price"].where(s["usable"]), mode="lines", nam
 bad = s[~s["usable"] & s["price"].notna()]
 fig2.add_scatter(x=bad["date"], y=bad["price"], mode="markers", name="ditandai (beku/outlier)", marker=dict(size=8, symbol="x"))
 fig2.update_layout(height=380, margin=dict(l=0, r=0, t=10, b=0), yaxis_title="Rp", hovermode="x unified")
-st.plotly_chart(fig2, use_container_width=True)
+st.plotly_chart(fig2, width='stretch')

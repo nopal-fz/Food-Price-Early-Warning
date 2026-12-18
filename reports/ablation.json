@@ -1,0 +1,42 @@
+[
+  {
+    "variant": "all features",
+    "pr_auc_2021_2023": 0.1134,
+    "pr_auc_2024_2026": 0.1694
+  },
+  {
+    "variant": "without momentum",
+    "pr_auc_2021_2023": 0.1153,
+    "pr_auc_2024_2026": 0.1802
+  },
+  {
+    "variant": "without level",
+    "pr_auc_2021_2023": 0.1104,
+    "pr_auc_2024_2026": 0.1726
+  },
+  {
+    "variant": "without cross_section",
+    "pr_auc_2021_2023": 0.0822,
+    "pr_auc_2024_2026": 0.1223
+  },
+  {
+    "variant": "without calendar",
+    "pr_auc_2021_2023": 0.1137,
+    "pr_auc_2024_2026": 0.1425
+  },
+  {
+    "variant": "without data_quality",
+    "pr_auc_2021_2023": 0.1173,
+    "pr_auc_2024_2026": 0.1794
+  },
+  {
+    "variant": "without identity",
+    "pr_auc_2021_2023": 0.0862,
+    "pr_auc_2024_2026": 0.1479
+  },
+  {
+    "variant": "without momentum and data_quality (chosen)",
+    "pr_auc_2021_2023": 0.1144,
+    "pr_auc_2024_2026": 0.1858
+  }
+]

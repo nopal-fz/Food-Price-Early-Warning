@@ -1,0 +1,23 @@
+{
+  "checked_at": "2026-12-18",
+  "window": [
+    "2026-11-23",
+    "2026-12-18"
+  ],
+  "psi": {
+    "national_ret_20": 0.5797,
+    "national_ret_5": 0.3096,
+    "lvl_250": 0.2123,
+    "island_ret_5": 0.1773,
+    "dd_60": 0.1369,
+    "breadth_5": 0.0072,
+    "gap_national": 0.0049
+  },
+  "drifted": [
+    "national_ret_20",
+    "national_ret_5"
+  ],
+  "model_age_days": 14,
+  "retrain": false,
+  "reasons": []
+}
