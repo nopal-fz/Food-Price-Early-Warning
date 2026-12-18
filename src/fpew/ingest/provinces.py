@@ -1,0 +1,11 @@
+"""PIHPS province ids (GetRefProvince), kept in code so the API works without calling BI."""
+
+PROVINCES = {
+    1: "Aceh", 2: "Sumatera Utara", 3: "Sumatera Barat", 4: "Riau", 5: "Kepulauan Riau", 6: "Jambi",
+    7: "Bengkulu", 8: "Sumatera Selatan", 9: "Kepulauan Bangka Belitung", 10: "Lampung", 11: "Banten",
+    12: "Jawa Barat", 13: "DKI Jakarta", 14: "Jawa Tengah", 15: "DI Yogyakarta", 16: "Jawa Timur", 17: "Bali",
+    18: "Nusa Tenggara Barat", 19: "Nusa Tenggara Timur", 20: "Kalimantan Barat", 21: "Kalimantan Selatan",
+    22: "Kalimantan Tengah", 23: "Kalimantan Timur", 24: "Kalimantan Utara", 25: "Gorontalo",
+    26: "Sulawesi Selatan", 27: "Sulawesi Tenggara", 28: "Sulawesi Tengah", 29: "Sulawesi Utara",
+    30: "Sulawesi Barat", 31: "Maluku", 32: "Maluku Utara", 33: "Papua", 34: "Papua Barat",
+}
