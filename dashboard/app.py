@@ -1,6 +1,9 @@
-"""Streamlit dashboard: today's alerts, and the price history behind any one of them.
+"""Streamlit dashboard, written for people who are not data scientists.
 
     uv run streamlit run dashboard/app.py
+
+Three questions, in this order: what is happening today, where (map per commodity), and what it means for my
+province. Model details sit in an expander at the bottom.
 """
 
 import json
@@ -8,7 +11,9 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -29,77 +34,253 @@ PRED = pick("FPEW_PREDICTIONS", "data/predictions/latest.parquet", "latest.parqu
 CLEAN = pick("FPEW_CLEAN", "data/clean/prices.parquet", "prices.parquet")
 META = pick("FPEW_MODEL_META", "models/meta.json", "meta.json")
 DRIFT = pick("FPEW_DRIFT", "reports/drift.json", "drift.json")
+GEO = ROOT / "dashboard" / "indonesia-provinces.geojson"
 DEMO = PRED.parent.name == "demo"
 
-st.set_page_config(page_title="Early warning harga pangan", layout="wide")
+# Short names people use at the market. PIHPS reports every one of these per kg.
+NAMES = {
+    "Cabai Rawit Merah": "Cabai rawit merah",
+    "Cabai Merah Keriting": "Cabai merah keriting",
+    "Bawang Merah Ukuran Sedang": "Bawang merah",
+    "Bawang Putih Ukuran Sedang": "Bawang putih",
+    "Beras Kualitas Medium I": "Beras medium",
+    "Daging Ayam Ras Segar": "Daging ayam ras",
+    "Telur Ayam Ras Segar": "Telur ayam ras",
+    "Minyak Goreng Curah": "Minyak goreng curah",
+}
+# PIHPS province id -> name in the GeoJSON
+GEO_NAME = {
+    1: "DI. ACEH", 2: "SUMATERA UTARA", 3: "SUMATERA BARAT", 4: "RIAU", 5: "KEPULAUAN RIAU", 6: "JAMBI",
+    7: "BENGKULU", 8: "SUMATERA SELATAN", 9: "BANGKA BELITUNG", 10: "LAMPUNG", 11: "BANTEN", 12: "JAWA BARAT",
+    13: "DKI JAKARTA", 14: "JAWA TENGAH", 15: "DAERAH ISTIMEWA YOGYAKARTA", 16: "JAWA TIMUR", 17: "BALI",
+    18: "NUSATENGGARA BARAT", 19: "NUSA TENGGARA TIMUR", 20: "KALIMANTAN BARAT", 21: "KALIMANTAN SELATAN",
+    22: "KALIMANTAN TENGAH", 23: "KALIMANTAN TIMUR", 24: "KALIMANTAN UTARA", 25: "GORONTALO",
+    26: "SULAWESI SELATAN", 27: "SULAWESI TENGGARA", 28: "SULAWESI TENGAH", 29: "SULAWESI UTARA",
+    30: "SULAWESI BARAT", 31: "MALUKU", 32: "MALUKU UTARA", 33: "PAPUA", 34: "PAPUA BARAT",
+}
+STATUS_COLOR = {"Siaga": "#C0392B", "Waspada": "#E8A33D", "Normal": "#9BC9A8", "Tidak ada data": "#D5D5D5"}
+STATUS_ORDER = {"Siaga": 0, "Waspada": 1, "Normal": 2, "Tidak ada data": 3}
+
+st.set_page_config(page_title="Harga pangan: peringatan dini", layout="wide")
 
 
 @st.cache_data(ttl=600)
-def load(path: str, mtime: float) -> pd.DataFrame:
-    df = pd.read_parquet(path)
-    if "province_id" in df:
-        df["provinsi"] = df["province_id"].map(PROVINCES)
-    return df
+def load_table(path: str, mtime: float) -> pd.DataFrame:
+    return pd.read_parquet(path)
+
+
+@st.cache_data
+def load_geo(path: str) -> dict:
+    return json.loads(Path(path).read_text())
+
+
+BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
+
+
+def tanggal(d: pd.Timestamp) -> str:
+    return f"{d.day} {BULAN[d.month - 1]} {d.year}"
+
+
+def rupiah(x: float) -> str:
+    return "-" if pd.isna(x) else "Rp " + f"{x:,.0f}".replace(",", ".")
+
+
+def persen(x: float, sign: bool = True) -> str:
+    if pd.isna(x):
+        return "-"
+    s = f"{x * 100:+.0f}%" if sign else f"{x * 100:.0f}%"
+    return s.replace("+0%", "0%").replace("-0%", "0%")
 
 
 if not PRED.exists():
     st.warning("Belum ada prediksi. Jalankan `uv run python flows/daily.py` dulu.")
     st.stop()
 
-pred = load(str(PRED), PRED.stat().st_mtime)
+pred = load_table(str(PRED), PRED.stat().st_mtime).copy()
+clean = load_table(str(CLEAN), CLEAN.stat().st_mtime)
 meta = json.loads(META.read_text())
+threshold = meta["threshold"]
 day = pred["date"].max()
 
-st.title("Early warning lonjakan harga pangan")
-if DEMO:
-    st.info(
-        f"Demo memakai snapshot data sampai {day:%d %b %Y} yang disimpan di repo. Versi lengkapnya memperbarui data "
-        "dan prediksi setiap hari kerja lewat Prefect (lihat README)."
-    )
-st.caption(
-    f"Data PIHPS Bank Indonesia sampai {day:%d %b %Y}. Lonjakan = kenaikan dalam 10 hari kerja yang tergolong tidak "
-    f"biasa untuk komoditas itu (cabai rawit 45%, beras 5%; lihat kolom ambang). Peringatan muncul kalau peluangnya "
-    f"di atas {meta['threshold']:.2f} (presisi validasi {meta['validation']['precision_at_threshold']:.0%}, "
-    f"recall {meta['validation']['recall_at_threshold']:.0%} di tahun {meta['validation']['year']})."
+# Status in plain words. Siaga = the model's alert (about 10 a day across Indonesia in validation).
+# Waspada = at least half of that cut-off: not an alert, but worth watching.
+pred["commodity"] = pred["commodity"].astype(str)
+pred["komoditas"] = pred["commodity"].map(NAMES).fillna(pred["commodity"])
+pred["provinsi"] = pred["province_id"].map(PROVINCES)
+pred["status"] = np.select([pred["risk"] >= threshold, pred["risk"] >= threshold / 2], ["Siaga", "Waspada"], "Normal")
+pred["naik_seminggu"] = np.expm1(pred["ret_5"])
+
+# today's price can be missing (holiday, flagged day): fall back to the last usable price
+last = clean[clean["usable"]].sort_values("date").groupby(["province_id", "commodity"]).tail(1)
+last = last.set_index(["province_id", "commodity"])["price"]
+idx = pd.MultiIndex.from_frame(pred[["province_id", "commodity"]])
+pred["harga"] = pred["obs"].fillna(pd.Series(last.reindex(idx).to_numpy(), index=pred.index))
+
+siaga = pred[pred["status"] == "Siaga"]
+prec = meta["validation"]["precision_at_threshold"]
+rec = meta["validation"]["recall_at_threshold"]
+
+# --- header --------------------------------------------------------------------------------------------
+st.title("Harga pangan mana yang berisiko naik tajam?")
+st.markdown(
+    f"Perkiraan untuk **dua minggu ke depan** (10 hari kerja), dihitung dari harga pasar tradisional yang dikumpulkan "
+    f"Bank Indonesia (PIHPS). Data terakhir: **{tanggal(day)}**."
 )
+if DEMO:
+    st.caption(
+        "Versi demo memakai data yang disimpan sampai tanggal di atas. Versi lengkapnya memperbarui data dan "
+        "perkiraan setiap hari kerja."
+    )
+
+# --- 1. today in one paragraph ---------------------------------------------------------------------------
+st.subheader("Ringkasan hari ini")
+if siaga.empty:
+    st.success("Tidak ada komoditas berstatus Siaga hari ini.")
+else:
+    per_kom = siaga.groupby("komoditas")["provinsi"].apply(list).sort_values(key=lambda s: -s.str.len())
+    top_kom, top_prov = per_kom.index[0], per_kom.iloc[0]
+    contoh = ", ".join(top_prov[:4]) + (f", dan {len(top_prov) - 4} provinsi lain" if len(top_prov) > 4 else "")
+    lainnya = [f"{k.lower()} ({len(v)})" for k, v in per_kom.iloc[1:4].items()]
+    kalimat = (
+        f"Ada **{len(siaga)} peringatan Siaga di {siaga['provinsi'].nunique()} provinsi**. "
+        f"Yang paling banyak: **{top_kom.lower()}** di {len(top_prov)} provinsi ({contoh})."
+    )
+    if lainnya:
+        kalimat += " Disusul " + ", ".join(lainnya) + "."
+    st.markdown(kalimat)
 
 c1, c2, c3 = st.columns(3)
-c1.metric("Peringatan hari ini", int(pred["alert"].sum()))
-c2.metric("Provinsi terdampak", pred.loc[pred["alert"], "province_id"].nunique())
-if DRIFT.exists():
-    d = json.loads(DRIFT.read_text())
-    c3.metric("Status model", "perlu retrain" if d["retrain"] else "stabil", help="; ".join(d["reasons"]) or None)
+c1.metric("Peringatan Siaga", len(siaga))
+c2.metric("Provinsi dengan Siaga", siaga["provinsi"].nunique())
+c3.metric("Waspada", int((pred["status"] == "Waspada").sum()), help="Belum Siaga, tapi peluangnya sudah setengah jalan.")
 
-coms = sorted(pred["commodity"].astype(str).unique())
-pick = st.multiselect("Komoditas", coms, default=coms)
-view = pred[pred["commodity"].astype(str).isin(pick)]
+with st.expander("Apa arti Siaga, Waspada, dan Normal?"):
+    st.markdown(
+        f"""
+- **Siaga**: model melihat tanda-tanda harga komoditas ini bisa **naik tajam dalam dua minggu**. Ini daftar yang
+  sebaiknya dicek lebih dulu.
+- **Waspada**: belum sampai Siaga, tapi tandanya sudah mulai terlihat.
+- **Normal**: tidak ada tanda kenaikan tajam.
 
-st.subheader("Risiko per provinsi dan komoditas")
-heat = view.pivot_table(index="provinsi", columns="commodity", values="risk", observed=True)
-heat = heat.loc[heat.max(axis=1).sort_values(ascending=False).index]
-fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns.astype(str), y=heat.index, colorscale="Reds", zmin=0, zmax=1,
-                           hovertemplate="%{y}<br>%{x}<br>risiko %{z:.2f}<extra></extra>"))
-fig.update_layout(height=max(400, 22 * len(heat)), margin=dict(l=0, r=0, t=10, b=0))
-st.plotly_chart(fig, width='stretch')
+"Naik tajam" berbeda per komoditas, karena harga cabai memang naik-turun jauh lebih liar daripada beras:
 
-st.subheader("Daftar peringatan")
-alerts = view[view["alert"]][["provinsi", "commodity", "obs", "spike_threshold", "ret_5", "ret_20", "gap_national", "risk"]]
-st.dataframe(
-    alerts.rename(columns={"commodity": "komoditas", "obs": "harga (Rp)", "spike_threshold": "ambang lonjakan", "ret_5": "naik 5 hari", "ret_20": "naik 20 hari",
-                           "gap_national": "selisih vs nasional", "risk": "risiko"}),
-    hide_index=True, width='stretch',
+| Komoditas | Dianggap naik tajam kalau naik lebih dari |
+|---|---|
+| Cabai rawit merah | 45% |
+| Cabai merah keriting | 35% |
+| Bawang merah, bawang putih | 20% |
+| Daging ayam ras | 15% |
+| Telur ayam ras | 10% |
+| Beras medium, minyak goreng curah | 5% |
+
+**Seberapa bisa dipercaya?** Saat diuji pada data tahun {meta['validation']['year']}, sekitar **{max(1, round(prec * 5))} dari 5**
+peringatan Siaga benar-benar diikuti kenaikan tajam, dan sekitar **{max(1, round(rec * 3))} dari 3** kenaikan tajam berhasil
+diperingatkan lebih dulu. Artinya ini alat bantu untuk memilih apa yang perlu diperhatikan, bukan ramalan pasti.
+"""
+    )
+
+# --- 2. map per commodity --------------------------------------------------------------------------------
+st.subheader("Peta per komoditas")
+urut = siaga["komoditas"].value_counts().index.tolist()
+pilihan = urut + [k for k in NAMES.values() if k not in urut]
+kom = st.selectbox("Pilih komoditas", pilihan, index=0)
+
+geo = load_geo(str(GEO))
+m = pd.DataFrame({"province_id": list(GEO_NAME), "geo": list(GEO_NAME.values())})
+m["provinsi"] = m["province_id"].map(PROVINCES)
+m = m.merge(pred[pred["komoditas"] == kom][["province_id", "status", "harga", "naik_seminggu"]], on="province_id", how="left")
+m["status"] = m["status"].fillna("Tidak ada data")
+m["harga_txt"] = m["harga"].map(rupiah)
+m["naik_txt"] = m["naik_seminggu"].map(persen)
+
+fig = px.choropleth(
+    m, geojson=geo, locations="geo", featureidkey="properties.Propinsi", color="status",
+    color_discrete_map=STATUS_COLOR, category_orders={"status": list(STATUS_COLOR)},
+    custom_data=["provinsi", "status", "harga_txt", "naik_txt"],
+)
+fig.update_traces(
+    marker_line_color="white", marker_line_width=0.6,
+    hovertemplate="<b>%{customdata[0]}</b><br>Status: %{customdata[1]}<br>Harga: %{customdata[2]} per kg"
+    "<br>Seminggu terakhir: %{customdata[3]}<extra></extra>",
+)
+fig.update_geos(fitbounds="locations", visible=False)
+fig.update_layout(height=430, margin=dict(l=0, r=0, t=0, b=0), legend_title_text="", legend=dict(orientation="h", y=-0.02))
+st.plotly_chart(fig, width="stretch")
+
+n_siaga = int((m["status"] == "Siaga").sum())
+st.caption(
+    f"{kom}: {n_siaga} provinsi Siaga, {int((m['status'] == 'Waspada').sum())} Waspada. "
+    "Arahkan kursor ke provinsi untuk melihat harga dan kenaikannya."
 )
 
-st.subheader("Riwayat harga")
-a, b = st.columns(2)
-prov = a.selectbox("Provinsi", sorted(PROVINCES.values()), index=sorted(PROVINCES.values()).index("Jawa Timur"))
-com = b.selectbox("Komoditas ", coms)
-clean = load(str(CLEAN), CLEAN.stat().st_mtime)
-s = clean[(clean["provinsi"] == prov) & (clean["commodity"] == com)].sort_values("date")
-s = s[s["date"] >= day - pd.Timedelta(days=730)]
+# --- 3. my province --------------------------------------------------------------------------------------
+st.subheader("Cek provinsimu")
+daftar = sorted(PROVINCES.values())
+prov = st.selectbox("Pilih provinsi", daftar, index=daftar.index("Jawa Timur"))
+p = pred[pred["provinsi"] == prov].copy()
+p["_o"] = p["status"].map(STATUS_ORDER)
+p = p.sort_values(["_o", "risk"], ascending=[True, False])
+
+for _, r in p[p["status"] != "Normal"].iterrows():
+    naik = f"{'naik' if r['naik_seminggu'] >= 0 else 'turun'} {persen(abs(r['naik_seminggu']), sign=False)} dalam seminggu terakhir"
+    batas = persen(r["spike_threshold"], sign=False)
+    teks = (
+        f"**{r['komoditas']}**: harga sekarang {rupiah(r['harga'])} per kg, {naik}. "
+        + (f"Ada tanda harga bisa naik lebih dari {batas} dalam dua minggu." if r["status"] == "Siaga"
+           else f"Tanda kenaikan lebih dari {batas} mulai terlihat, tapi belum kuat.")
+    )
+    (st.error if r["status"] == "Siaga" else st.warning)(teks)
+if (p["status"] == "Normal").all():
+    st.success(f"Semua komoditas di {prov} berstatus Normal hari ini.")
+
+tabel = p[["komoditas", "status", "harga", "naik_seminggu"]].rename(
+    columns={"komoditas": "Komoditas", "status": "Status", "harga": "Harga per kg", "naik_seminggu": "Seminggu terakhir"}
+)
+tabel["Harga per kg"] = tabel["Harga per kg"].map(rupiah)
+tabel["Seminggu terakhir"] = tabel["Seminggu terakhir"].map(persen)
+st.dataframe(tabel, hide_index=True, width="stretch")
+
+# price history for one commodity in that province, with the spike line drawn on it
+kom2 = st.selectbox("Lihat riwayat harga", p["komoditas"].tolist(), key="riwayat")
+raw = {v: k for k, v in NAMES.items()}.get(kom2, kom2)
+pid = {v: k for k, v in PROVINCES.items()}[prov]
+s = clean[(clean["province_id"] == pid) & (clean["commodity"] == raw) & clean["usable"]].sort_values("date")
+s = s[s["date"] >= day - pd.Timedelta(days=180)]
+row = p[p["komoditas"] == kom2].iloc[0]
 fig2 = go.Figure()
-fig2.add_scatter(x=s["date"], y=s["price"].where(s["usable"]), mode="lines", name="harga", line=dict(width=2))
-bad = s[~s["usable"] & s["price"].notna()]
-fig2.add_scatter(x=bad["date"], y=bad["price"], mode="markers", name="ditandai (beku/outlier)", marker=dict(size=8, symbol="x"))
-fig2.update_layout(height=380, margin=dict(l=0, r=0, t=10, b=0), yaxis_title="Rp", hovermode="x unified")
-st.plotly_chart(fig2, width='stretch')
+fig2.add_scatter(x=s["date"], y=s["price"], mode="lines", line=dict(width=2.2, color="#34495E"), name="Harga",
+                 hovertemplate="%{x|%d %b %Y}<br>Rp %{y:,.0f}<extra></extra>")
+if pd.notna(row["harga"]):
+    garis = row["harga"] * (1 + row["spike_threshold"])
+    fig2.add_hline(y=garis, line_dash="dash", line_color=STATUS_COLOR["Siaga"],
+                   annotation_text=f"Batas naik tajam: {rupiah(garis)}", annotation_position="top left")
+fig2.update_layout(height=340, margin=dict(l=0, r=0, t=30, b=0), yaxis_title="Rupiah per kg", showlegend=False,
+                   yaxis_tickformat=",.0f", separators=",.")
+st.plotly_chart(fig2, width="stretch")
+st.caption(
+    f"Enam bulan terakhir. Garis putus-putus: kalau dalam dua minggu harga melewati garis ini, itu dihitung kenaikan "
+    f"tajam untuk {kom2.lower()}. Hari libur dan data yang janggal tidak digambar."
+)
+
+# --- 4. for the curious ----------------------------------------------------------------------------------
+with st.expander("Detail teknis"):
+    st.markdown(
+        f"Model LightGBM, dilatih dengan data sampai {meta['trained_through']}. Peringatan Siaga muncul kalau skor "
+        f"model ≥ {threshold:.3f}, ambang yang menghasilkan sekitar 10 peringatan per hari kerja. Di validasi tahun "
+        f"{meta['validation']['year']}: PR-AUC {meta['validation']['pr_auc']:.3f}, presisi {prec:.0%}, recall {rec:.0%}. "
+        "Kode dan cara kerjanya ada di [GitHub](https://github.com/nopal-fz/Food-Price-Early-Warning)."
+    )
+    heat = pred.pivot_table(index="provinsi", columns="komoditas", values="risk", observed=True)
+    heat = heat.loc[heat.max(axis=1).sort_values(ascending=False).index]
+    fig3 = go.Figure(go.Heatmap(z=heat.values, x=heat.columns, y=heat.index, colorscale="Reds", zmin=0, zmax=max(0.3, float(np.nanmax(heat.values))),
+                                hovertemplate="%{y}<br>%{x}<br>skor %{z:.3f}<extra></extra>"))
+    fig3.update_layout(height=max(400, 20 * len(heat)), margin=dict(l=0, r=0, t=10, b=0))
+    st.plotly_chart(fig3, width="stretch")
+    if DRIFT.exists():
+        d = json.loads(DRIFT.read_text())
+        st.caption(
+            f"Cek perubahan pola data ({d['window'][0]} sampai {d['window'][1]}): "
+            + ("perlu latih ulang, " + "; ".join(d["reasons"]) if d["retrain"] else "stabil, belum perlu latih ulang.")
+        )
+
+st.caption("Batas provinsi: peta-indonesia-geojson (MIT). Data harga: PIHPS Nasional, Bank Indonesia.")
