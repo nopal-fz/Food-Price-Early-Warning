@@ -275,7 +275,7 @@ m["harga_txt"] = m["harga"].map(rupiah)
 m["naik_txt"] = m["naik_seminggu"].map(persen)
 
 # Plotly choropleth_map (MapLibre) on a Carto basemap that follows the Streamlit theme, so the sea, coastline and
-# neighbouring countries give context. Names are written on Siaga provinces; clicking a province selects it below.
+# neighbouring countries give context. Names are written on Siaga provinces (MapLibre hides labels that collide).
 dark = (st.context.theme.type or "light") == "dark"
 fig = px.choropleth_map(
     m, geojson=geo, locations="geo", featureidkey="properties.Propinsi", color="status",
@@ -299,19 +299,13 @@ fig.update_layout(
     height=460, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor="rgba(0,0,0,0)", legend_title_text="",
     legend=dict(orientation="h", y=0.02, x=0.01, bgcolor="rgba(0,0,0,0.35)" if dark else "rgba(255,255,255,0.75)"),
 )
-event = st.plotly_chart(
-    fig, width="stretch", key="peta", on_select="rerun", selection_mode="points",
-    config={"scrollZoom": False, "displayModeBar": False},  # page scroll must not zoom the map
-)
-klik = [pt.get("customdata", [None])[0] for pt in (event.selection.points if event else []) if pt.get("customdata")]
-if klik and klik[0] != st.session_state.get("_klik_terakhir"):
-    st.session_state["_klik_terakhir"] = klik[0]
-    st.session_state["prov_pilih"] = klik[0]  # read by the province selector below
+# Streamlit's click selection does not cover choropleth_map traces, so the province is picked in the selector below.
+st.plotly_chart(fig, width="stretch", config={"scrollZoom": False, "displayModeBar": False})  # page scroll must not zoom the map
 
 n_siaga = int((m["status"] == "Siaga").sum())
 st.caption(
     f"{kom}: {n_siaga} provinsi Siaga, {int((m['status'] == 'Waspada').sum())} Waspada. "
-    "Arahkan kursor ke provinsi untuk melihat harga dan kenaikannya, atau klik untuk membuka detailnya di bawah."
+    "Arahkan kursor ke provinsi untuk melihat harga dan kenaikannya."
 )
 
 # --- 4. my province --------------------------------------------------------------------------------------
