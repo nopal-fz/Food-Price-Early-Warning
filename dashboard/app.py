@@ -63,6 +63,28 @@ STATUS_ORDER = {"Siaga": 0, "Waspada": 1, "Normal": 2, "Tidak ada data": 3}
 
 st.set_page_config(page_title="Harga pangan: peringatan dini", layout="wide")
 
+# Light styling only: a readable column width, card-like metrics, calmer headings. Colours use rgba so they work
+# in both the light and the dark Streamlit theme.
+st.markdown(
+    """
+<style>
+.block-container {max-width: 1100px; padding-top: 2.5rem;}
+h1 {font-size: 2.1rem !important; line-height: 1.2 !important; letter-spacing: -0.01em;}
+h3 {margin-top: 1.6rem !important;}
+[data-testid="stMetric"] {
+  background: rgba(127,127,127,0.08); border: 1px solid rgba(127,127,127,0.18);
+  border-radius: 12px; padding: 14px 16px;
+}
+[data-testid="stMetricValue"] {font-size: 2rem;}
+[data-testid="stAlert"] {border-radius: 10px;}
+[data-testid="stExpander"] details {border-radius: 10px;}
+.legend-chip {display:inline-flex; align-items:center; gap:6px; margin-right:16px; font-size:0.9rem;}
+.legend-chip span {width:12px; height:12px; border-radius:3px; display:inline-block;}
+</style>
+""",
+    unsafe_allow_html=True,
+)
+
 
 @st.cache_data(ttl=600)
 def load_table(path: str, mtime: float) -> pd.DataFrame:
@@ -179,7 +201,41 @@ diperingatkan lebih dulu. Artinya ini alat bantu untuk memilih apa yang perlu di
 """
     )
 
-# --- 2. map per commodity --------------------------------------------------------------------------------
+# --- 2. every province x commodity at once ---------------------------------------------------------------
+SHORT = {
+    "Cabai merah keriting": "Cabai keriting", "Cabai rawit merah": "Cabai rawit", "Bawang merah": "Bawang merah",
+    "Bawang putih": "Bawang putih", "Beras medium": "Beras", "Daging ayam ras": "Ayam", "Telur ayam ras": "Telur",
+    "Minyak goreng curah": "Minyak goreng",
+}
+st.subheader("Semua provinsi dan komoditas")
+st.markdown(
+    "".join(f'<span class="legend-chip"><span style="background:{STATUS_COLOR[k]}"></span>{k}</span>' for k in ["Siaga", "Waspada", "Normal"]),
+    unsafe_allow_html=True,
+)
+g = pred.assign(kolom=pred["komoditas"].map(SHORT)).pivot_table(index="provinsi", columns="kolom", values="status", aggfunc="first")
+g = g.reindex(columns=[c for c in SHORT.values() if c in g.columns]).fillna("–")
+n_siaga_kol = (g == "Siaga").sum()
+g["Jumlah Siaga"] = (g == "Siaga").sum(axis=1)
+g["_w"] = (g == "Waspada").sum(axis=1)
+g = g.sort_values(["Jumlah Siaga", "_w"], ascending=False).drop(columns="_w")
+semua = st.toggle("Tampilkan semua 34 provinsi", value=False)
+if not semua:
+    g = g[(g.drop(columns="Jumlah Siaga").isin(["Siaga", "Waspada"])).any(axis=1)]
+# the header carries how many provinces are on Siaga for that commodity
+g = g.rename(columns={c: f"{c} ({n_siaga_kol[c]})" for c in n_siaga_kol.index})
+g.index.name = "Provinsi"
+g.columns.name = None
+sel = lambda v: f"background-color: {STATUS_COLOR[v]}; color: #1a1a1a; text-align: center" if v in STATUS_COLOR else ""
+st.dataframe(
+    g.style.map(sel, subset=[c for c in g.columns if c != "Jumlah Siaga"]),
+    width="stretch", height=min(38 * (len(g) + 1) + 4, 700),
+)
+st.caption(
+    "Angka dalam kurung di judul kolom: jumlah provinsi berstatus Siaga untuk komoditas itu. "
+    + ("" if semua else "Provinsi yang semua komoditasnya Normal disembunyikan; nyalakan tombol di atas untuk melihatnya.")
+)
+
+# --- 3. map per commodity --------------------------------------------------------------------------------
 st.subheader("Peta per komoditas")
 urut = siaga["komoditas"].value_counts().index.tolist()
 pilihan = urut + [k for k in NAMES.values() if k not in urut]
@@ -214,7 +270,7 @@ st.caption(
     "Arahkan kursor ke provinsi untuk melihat harga dan kenaikannya."
 )
 
-# --- 3. my province --------------------------------------------------------------------------------------
+# --- 4. my province --------------------------------------------------------------------------------------
 st.subheader("Cek provinsimu")
 daftar = sorted(PROVINCES.values())
 prov = st.selectbox("Pilih provinsi", daftar, index=daftar.index("Jawa Timur"))
@@ -269,7 +325,7 @@ st.caption(
     f"tajam untuk {kom2.lower()}. Hari libur dan data yang janggal tidak digambar."
 )
 
-# --- 4. for the curious ----------------------------------------------------------------------------------
+# --- 5. for the curious ----------------------------------------------------------------------------------
 with st.expander("Detail teknis"):
     st.markdown(
         f"Model LightGBM, dilatih dengan data sampai {meta['trained_through']}. Peringatan Siaga muncul kalau skor "
