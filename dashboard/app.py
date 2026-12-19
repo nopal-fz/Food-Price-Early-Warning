@@ -198,7 +198,7 @@ fig = px.choropleth_map(
     m, geojson=geo, locations="geo", featureidkey="properties.Propinsi", color="status",
     color_discrete_map=STATUS_COLOR, category_orders={"status": list(STATUS_COLOR)},
     custom_data=["provinsi", "status", "harga_txt", "naik_txt"],
-    map_style="white-bg", center={"lat": -2.6, "lon": 118.0}, zoom=3.4, opacity=0.95,
+    map_style="white-bg", center={"lat": -2.4, "lon": 118.0}, zoom=3.9, opacity=0.95,
 )
 fig.update_traces(
     marker_line_color="white", marker_line_width=0.6,
@@ -206,7 +206,7 @@ fig.update_traces(
     "<br>Seminggu terakhir: %{customdata[3]}<extra></extra>",
 )
 fig.update_layout(height=430, margin=dict(l=0, r=0, t=0, b=0), legend_title_text="", legend=dict(orientation="h", y=-0.02))
-st.plotly_chart(fig, width="stretch")
+st.plotly_chart(fig, width="stretch", config={"scrollZoom": False, "displayModeBar": False})  # page scroll must not zoom the map
 
 n_siaga = int((m["status"] == "Siaga").sum())
 st.caption(
@@ -239,7 +239,10 @@ tabel = p[["komoditas", "status", "harga", "naik_seminggu"]].rename(
 )
 tabel["Harga per kg"] = tabel["Harga per kg"].map(rupiah)
 tabel["Seminggu terakhir"] = tabel["Seminggu terakhir"].map(persen)
-st.dataframe(tabel, hide_index=True, width="stretch")
+st.dataframe(
+    tabel.style.map(lambda v: f"background-color: {STATUS_COLOR.get(v, 'transparent')}; color: #1a1a1a", subset=["Status"]),
+    hide_index=True, width="stretch",
+)
 
 # price history for one commodity in that province, with the spike line drawn on it
 kom2 = st.selectbox("Lihat riwayat harga", p["komoditas"].tolist(), key="riwayat")
@@ -249,10 +252,13 @@ s = clean[(clean["province_id"] == pid) & (clean["commodity"] == raw) & clean["u
 s = s[s["date"] >= day - pd.Timedelta(days=180)]
 row = p[p["komoditas"] == kom2].iloc[0]
 fig2 = go.Figure()
-fig2.add_scatter(x=s["date"], y=s["price"], mode="lines", line=dict(width=2.2, color="#34495E"), name="Harga",
+fig2.add_scatter(x=s["date"], y=s["price"], mode="lines", line=dict(width=2.4, color="#4A90C2"), name="Harga",
                  hovertemplate="%{x|%d %b %Y}<br>Rp %{y:,.0f}<extra></extra>")
+if not s.empty:
+    fig2.add_scatter(x=[s["date"].iloc[-1]], y=[s["price"].iloc[-1]], mode="markers+text", marker=dict(size=9, color="#4A90C2"),
+                     text=[f"Hari ini {rupiah(s['price'].iloc[-1])}"], textposition="middle left", hoverinfo="skip")
 if pd.notna(row["harga"]):
-    garis = row["harga"] * (1 + row["spike_threshold"])
+    garis = round(row["harga"] * (1 + row["spike_threshold"]), -2)
     fig2.add_hline(y=garis, line_dash="dash", line_color=STATUS_COLOR["Siaga"],
                    annotation_text=f"Batas naik tajam: {rupiah(garis)}", annotation_position="top left")
 fig2.update_layout(height=340, margin=dict(l=0, r=0, t=30, b=0), yaxis_title="Rupiah per kg", showlegend=False,
