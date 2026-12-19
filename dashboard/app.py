@@ -209,23 +209,24 @@ SHORT = {
 }
 st.subheader("Semua provinsi dan komoditas")
 st.markdown(
-    "".join(f'<span class="legend-chip"><span style="background:{STATUS_COLOR[k]}"></span>{k}</span>' for k in ["Siaga", "Waspada", "Normal"]),
+    "".join(f'<span class="legend-chip"><span style="background:{c}"></span>{k}</span>'
+            for k, c in [("Siaga", "#C0392B"), ("Waspada", "#E8A33D"), ("Normal", "rgba(127,127,127,0.35)")]),
     unsafe_allow_html=True,
 )
 g = pred.assign(kolom=pred["komoditas"].map(SHORT)).pivot_table(index="provinsi", columns="kolom", values="status", aggfunc="first")
 g = g.reindex(columns=[c for c in SHORT.values() if c in g.columns]).fillna("–")
 n_siaga_kol = (g == "Siaga").sum()
-g["Jumlah Siaga"] = (g == "Siaga").sum(axis=1)
+g["Total"] = (g == "Siaga").sum(axis=1)
 g["_w"] = (g == "Waspada").sum(axis=1)
-g = g.sort_values(["Jumlah Siaga", "_w"], ascending=False).drop(columns="_w")
+g = g.sort_values(["Total", "_w"], ascending=False).drop(columns="_w")
 semua = st.toggle("Tampilkan semua 34 provinsi", value=False)
 if not semua:
-    g = g[(g.drop(columns="Jumlah Siaga").isin(["Siaga", "Waspada"])).any(axis=1)]
+    g = g[(g.drop(columns="Total").isin(["Siaga", "Waspada"])).any(axis=1)]
 # the header carries how many provinces are on Siaga for that commodity
 g = g.rename(columns={c: f"{c} ({n_siaga_kol[c]})" for c in n_siaga_kol.index})
 g.index.name = "Provinsi"
 g.columns.name = None
-g = g[["Jumlah Siaga"] + [c for c in g.columns if c != "Jumlah Siaga"]]  # the count first, visible without scrolling
+g = g[["Total"] + [c for c in g.columns if c != "Total"]]  # the count first, visible without scrolling
 
 
 def sel(v: str) -> str:
@@ -238,12 +239,12 @@ def sel(v: str) -> str:
 
 
 st.dataframe(
-    g.style.map(sel, subset=[c for c in g.columns if c != "Jumlah Siaga"]),
+    g.style.map(sel, subset=[c for c in g.columns if c != "Total"]),
     width="stretch", height=min(36 * (len(g) + 1) + 4, 700),
-    column_config={"Jumlah Siaga": st.column_config.NumberColumn("Jumlah Siaga", width="small")},
+    column_config={"Total": st.column_config.NumberColumn("Total", width="small", help="Jumlah komoditas berstatus Siaga di provinsi ini")},
 )
 st.caption(
-    "Angka dalam kurung di judul kolom: jumlah provinsi berstatus Siaga untuk komoditas itu. "
+    "Kolom Total: jumlah komoditas berstatus Siaga di provinsi itu. Angka dalam kurung di judul kolom: jumlah provinsi berstatus Siaga untuk komoditas itu. "
     + ("" if semua else "Provinsi yang semua komoditasnya Normal disembunyikan; nyalakan tombol di atas untuk melihatnya.")
 )
 
