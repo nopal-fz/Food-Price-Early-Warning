@@ -2,6 +2,8 @@
 
 Flags which Indonesian provinces are likely to see an unusual jump in a staple food price within the next two weeks, using daily market prices that Bank Indonesia publishes on [PIHPS Nasional](https://www.bi.go.id/hargapangan).
 
+**Live demo:** https://food-price-early-warning.streamlit.app/ (dashboard on a snapshot of the data up to 18 Dec 2026).
+
 The whole path is here: scraping a government site, cleaning data with holiday gaps and frozen survey days, building leak-free features, rolling-origin evaluation against baselines, and a small production setup that refreshes itself every working day.
 
 ## The problem

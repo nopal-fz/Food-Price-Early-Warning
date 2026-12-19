@@ -198,7 +198,7 @@ fig = px.choropleth_map(
     m, geojson=geo, locations="geo", featureidkey="properties.Propinsi", color="status",
     color_discrete_map=STATUS_COLOR, category_orders={"status": list(STATUS_COLOR)},
     custom_data=["provinsi", "status", "harga_txt", "naik_txt"],
-    map_style="white-bg", center={"lat": -2.4, "lon": 118.0}, zoom=3.9, opacity=0.95,
+    map_style="white-bg", center={"lat": -2.4, "lon": 117.9}, zoom=3.55, opacity=0.95,
 )
 fig.update_traces(
     marker_line_color="white", marker_line_width=0.6,
