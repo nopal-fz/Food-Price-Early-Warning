@@ -1,0 +1,39 @@
+{
+  "trained_at": "2026-12-18T08:09:44+00:00",
+  "trained_through": "2026-12-04",
+  "rows": 569392,
+  "features": [
+    "lvl_250",
+    "dd_60",
+    "gap_national",
+    "island_ret_5",
+    "national_ret_5",
+    "national_ret_20",
+    "breadth_5",
+    "days_to_idulfitri",
+    "days_to_iduladha",
+    "days_to_natal",
+    "month",
+    "commodity",
+    "province_id"
+  ],
+  "categories": {
+    "commodity": [
+      "Bawang Merah Ukuran Sedang",
+      "Bawang Putih Ukuran Sedang",
+      "Beras Kualitas Medium I",
+      "Cabai Merah Keriting",
+      "Cabai Rawit Merah",
+      "Daging Ayam Ras Segar",
+      "Minyak Goreng Curah",
+      "Telur Ayam Ras Segar"
+    ]
+  },
+  "threshold": 0.13324023740730828,
+  "validation": {
+    "year": 2026,
+    "pr_auc": 0.19734936482246176,
+    "precision_at_threshold": 0.19669421487603306,
+    "recall_at_threshold": 0.33568406205923834
+  }
+}

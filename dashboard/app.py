@@ -5,18 +5,31 @@
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from fpew.ingest.provinces import PROVINCES
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))  # works without installing the package (Streamlit Community Cloud)
 
-PRED = Path(os.environ.get("FPEW_PREDICTIONS", "data/predictions/latest.parquet"))
-CLEAN = Path(os.environ.get("FPEW_CLEAN", "data/clean/prices.parquet"))
-META = Path(os.environ.get("FPEW_MODEL_META", "models/meta.json"))
-DRIFT = Path(os.environ.get("FPEW_DRIFT", "reports/drift.json"))
+from fpew.ingest.provinces import PROVINCES  # noqa: E402
+
+
+def pick(env: str, local: str, demo: str) -> Path:
+    """Env var first, then the pipeline's own output, then the committed snapshot in demo/."""
+    if os.environ.get(env):
+        return Path(os.environ[env])
+    return ROOT / local if (ROOT / local).exists() else ROOT / "demo" / demo
+
+
+PRED = pick("FPEW_PREDICTIONS", "data/predictions/latest.parquet", "latest.parquet")
+CLEAN = pick("FPEW_CLEAN", "data/clean/prices.parquet", "prices.parquet")
+META = pick("FPEW_MODEL_META", "models/meta.json", "meta.json")
+DRIFT = pick("FPEW_DRIFT", "reports/drift.json", "drift.json")
+DEMO = PRED.parent.name == "demo"
 
 st.set_page_config(page_title="Early warning harga pangan", layout="wide")
 
@@ -38,6 +51,11 @@ meta = json.loads(META.read_text())
 day = pred["date"].max()
 
 st.title("Early warning lonjakan harga pangan")
+if DEMO:
+    st.info(
+        f"Demo memakai snapshot data sampai {day:%d %b %Y} yang disimpan di repo. Versi lengkapnya memperbarui data "
+        "dan prediksi setiap hari kerja lewat Prefect (lihat README)."
+    )
 st.caption(
     f"Data PIHPS Bank Indonesia sampai {day:%d %b %Y}. Lonjakan = kenaikan dalam 10 hari kerja yang tergolong tidak "
     f"biasa untuk komoditas itu (cabai rawit 45%, beras 5%; lihat kolom ambang). Peringatan muncul kalau peluangnya "

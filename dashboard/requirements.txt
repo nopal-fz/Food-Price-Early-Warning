@@ -1,0 +1,5 @@
+# Only what the dashboard needs, for Streamlit Community Cloud. The full project installs with `uv sync`.
+streamlit>=1.40
+pandas>=2.2
+pyarrow>=18
+plotly>=5.24
