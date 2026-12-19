@@ -1,5 +1,5 @@
 dashboard/indonesia-provinces.geojson: province borders from https://github.com/ans-4175/peta-indonesia-geojson
-(coordinates rounded to 3 decimals, properties trimmed). Original licence below.
+(coordinates rounded to 3 decimals, rings rewound clockwise for Plotly, properties trimmed). Original licence below.
 
 MIT License
 
