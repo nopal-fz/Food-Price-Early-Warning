@@ -225,10 +225,22 @@ if not semua:
 g = g.rename(columns={c: f"{c} ({n_siaga_kol[c]})" for c in n_siaga_kol.index})
 g.index.name = "Provinsi"
 g.columns.name = None
-sel = lambda v: f"background-color: {STATUS_COLOR[v]}; color: #1a1a1a; text-align: center" if v in STATUS_COLOR else ""
+g = g[["Jumlah Siaga"] + [c for c in g.columns if c != "Jumlah Siaga"]]  # the count first, visible without scrolling
+
+
+def sel(v: str) -> str:
+    # Normal stays quiet so Siaga and Waspada stand out
+    if v == "Siaga":
+        return "background-color: #C0392B; color: #ffffff; font-weight: 600"
+    if v == "Waspada":
+        return "background-color: #E8A33D; color: #1a1a1a; font-weight: 600"
+    return "color: rgba(127,127,127,0.85)"
+
+
 st.dataframe(
     g.style.map(sel, subset=[c for c in g.columns if c != "Jumlah Siaga"]),
-    width="stretch", height=min(38 * (len(g) + 1) + 4, 700),
+    width="stretch", height=min(36 * (len(g) + 1) + 4, 700),
+    column_config={"Jumlah Siaga": st.column_config.NumberColumn("Jumlah Siaga", width="small")},
 )
 st.caption(
     "Angka dalam kurung di judul kolom: jumlah provinsi berstatus Siaga untuk komoditas itu. "
@@ -296,7 +308,7 @@ tabel = p[["komoditas", "status", "harga", "naik_seminggu"]].rename(
 tabel["Harga per kg"] = tabel["Harga per kg"].map(rupiah)
 tabel["Seminggu terakhir"] = tabel["Seminggu terakhir"].map(persen)
 st.dataframe(
-    tabel.style.map(lambda v: f"background-color: {STATUS_COLOR.get(v, 'transparent')}; color: #1a1a1a", subset=["Status"]),
+    tabel.style.map(sel, subset=["Status"]),
     hide_index=True, width="stretch",
 )
 
