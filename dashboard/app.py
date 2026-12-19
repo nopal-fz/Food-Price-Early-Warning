@@ -99,6 +99,17 @@ def load_geo(path: str) -> dict:
 BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
 
 
+def centroids(geo: dict) -> dict:
+    """Label point per province: the mean of the vertices of its largest polygon (good enough for a text label)."""
+    out = {}
+    for f in geo["features"]:
+        g = f["geometry"]
+        polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
+        ring = max((p[0] for p in polys), key=len)
+        out[f["properties"]["Propinsi"]] = (sum(x for x, _ in ring) / len(ring), sum(y for _, y in ring) / len(ring))
+    return out
+
+
 def tanggal(d: pd.Timestamp) -> str:
     return f"{d.day} {BULAN[d.month - 1]} {d.year}"
 
@@ -255,6 +266,7 @@ pilihan = urut + [k for k in NAMES.values() if k not in urut]
 kom = st.selectbox("Pilih komoditas", pilihan, index=0)
 
 geo = load_geo(str(GEO))
+CENTROIDS = centroids(geo)
 m = pd.DataFrame({"province_id": list(GEO_NAME), "geo": list(GEO_NAME.values())})
 m["provinsi"] = m["province_id"].map(PROVINCES)
 m = m.merge(pred[pred["komoditas"] == kom][["province_id", "status", "harga", "naik_seminggu"]], on="province_id", how="left")
@@ -262,31 +274,51 @@ m["status"] = m["status"].fillna("Tidak ada data")
 m["harga_txt"] = m["harga"].map(rupiah)
 m["naik_txt"] = m["naik_seminggu"].map(persen)
 
-# MapLibre map without a tile layer: draws provinces regardless of ring winding and needs no internet tiles
+# Plotly choropleth_map (MapLibre) on a Carto basemap that follows the Streamlit theme, so the sea, coastline and
+# neighbouring countries give context. Names are written on Siaga provinces; clicking a province selects it below.
+dark = (st.context.theme.type or "light") == "dark"
 fig = px.choropleth_map(
     m, geojson=geo, locations="geo", featureidkey="properties.Propinsi", color="status",
     color_discrete_map=STATUS_COLOR, category_orders={"status": list(STATUS_COLOR)},
     custom_data=["provinsi", "status", "harga_txt", "naik_txt"],
-    map_style="white-bg", center={"lat": -2.4, "lon": 117.9}, zoom=3.55, opacity=0.95,
+    map_style="carto-darkmatter-nolabels" if dark else "carto-positron-nolabels",
+    center={"lat": -2.4, "lon": 117.9}, zoom=3.55, opacity=0.88,
 )
 fig.update_traces(
-    marker_line_color="white", marker_line_width=0.6,
+    marker_line_color="#111111" if dark else "#ffffff", marker_line_width=0.7,
     hovertemplate="<b>%{customdata[0]}</b><br>Status: %{customdata[1]}<br>Harga: %{customdata[2]} per kg"
     "<br>Seminggu terakhir: %{customdata[3]}<extra></extra>",
 )
-fig.update_layout(height=430, margin=dict(l=0, r=0, t=0, b=0), legend_title_text="", legend=dict(orientation="h", y=-0.02))
-st.plotly_chart(fig, width="stretch", config={"scrollZoom": False, "displayModeBar": False})  # page scroll must not zoom the map
+lab = m[m["status"] == "Siaga"].assign(lat=lambda d: d["geo"].map(lambda g: CENTROIDS[g][1]),
+                                       lon=lambda d: d["geo"].map(lambda g: CENTROIDS[g][0]))
+fig.add_trace(go.Scattermap(
+    lat=lab["lat"], lon=lab["lon"], mode="text", text=lab["provinsi"], hoverinfo="skip", showlegend=False,
+    textfont=dict(size=11, color="#ffffff" if dark else "#1a1a1a"),
+))
+fig.update_layout(
+    height=460, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor="rgba(0,0,0,0)", legend_title_text="",
+    legend=dict(orientation="h", y=0.02, x=0.01, bgcolor="rgba(0,0,0,0.35)" if dark else "rgba(255,255,255,0.75)"),
+)
+event = st.plotly_chart(
+    fig, width="stretch", key="peta", on_select="rerun", selection_mode="points",
+    config={"scrollZoom": False, "displayModeBar": False},  # page scroll must not zoom the map
+)
+klik = [pt.get("customdata", [None])[0] for pt in (event.selection.points if event else []) if pt.get("customdata")]
+if klik and klik[0] != st.session_state.get("_klik_terakhir"):
+    st.session_state["_klik_terakhir"] = klik[0]
+    st.session_state["prov_pilih"] = klik[0]  # read by the province selector below
 
 n_siaga = int((m["status"] == "Siaga").sum())
 st.caption(
     f"{kom}: {n_siaga} provinsi Siaga, {int((m['status'] == 'Waspada').sum())} Waspada. "
-    "Arahkan kursor ke provinsi untuk melihat harga dan kenaikannya."
+    "Arahkan kursor ke provinsi untuk melihat harga dan kenaikannya, atau klik untuk membuka detailnya di bawah."
 )
 
 # --- 4. my province --------------------------------------------------------------------------------------
 st.subheader("Cek provinsimu")
 daftar = sorted(PROVINCES.values())
-prov = st.selectbox("Pilih provinsi", daftar, index=daftar.index("Jawa Timur"))
+st.session_state.setdefault("prov_pilih", "Jawa Timur")
+prov = st.selectbox("Pilih provinsi", daftar, key="prov_pilih")
 p = pred[pred["provinsi"] == prov].copy()
 p["_o"] = p["status"].map(STATUS_ORDER)
 p = p.sort_values(["_o", "risk"], ascending=[True, False])
