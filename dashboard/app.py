@@ -193,17 +193,18 @@ m["status"] = m["status"].fillna("Tidak ada data")
 m["harga_txt"] = m["harga"].map(rupiah)
 m["naik_txt"] = m["naik_seminggu"].map(persen)
 
-fig = px.choropleth(
+# MapLibre map without a tile layer: draws provinces regardless of ring winding and needs no internet tiles
+fig = px.choropleth_map(
     m, geojson=geo, locations="geo", featureidkey="properties.Propinsi", color="status",
     color_discrete_map=STATUS_COLOR, category_orders={"status": list(STATUS_COLOR)},
     custom_data=["provinsi", "status", "harga_txt", "naik_txt"],
+    map_style="white-bg", center={"lat": -2.6, "lon": 118.0}, zoom=3.4, opacity=0.95,
 )
 fig.update_traces(
     marker_line_color="white", marker_line_width=0.6,
     hovertemplate="<b>%{customdata[0]}</b><br>Status: %{customdata[1]}<br>Harga: %{customdata[2]} per kg"
     "<br>Seminggu terakhir: %{customdata[3]}<extra></extra>",
 )
-fig.update_geos(fitbounds="locations", visible=False)
 fig.update_layout(height=430, margin=dict(l=0, r=0, t=0, b=0), legend_title_text="", legend=dict(orientation="h", y=-0.02))
 st.plotly_chart(fig, width="stretch")
 
